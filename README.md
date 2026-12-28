@@ -8,7 +8,12 @@ forward arc, with a web-based live view and alert system.
 
 - NVIDIA Jetson Orin Nano Super Dev Kit ($150 + NVMe SSD) — ~9W active power draw
 - FLIR M300C visible-light PTZ camera (onboard deployment — driveway camera used for development)
-- Raymarine Axiom MFD + AR200 (handles AIS/radar — this system is supplementary)
+- Garmin electronics (primary AIS/radar/navigation — this system is supplementary):
+  - GPSMAP 1623 and 2× GPSMAP 1223 chartplotters
+  - Signal VHF 400 with built-in Class B AIS transponder
+  - GMR Fantom 18x radar
+  - MSC 10 satellite compass (heading, attitude, heave)
+  - DST810 (depth/speed/temperature), gWind (wind), Reactor 40 autopilot
 - Transparent N2K-IP bridge (e.g. Actisense NGT-1/W2K-1 or Yacht Devices YDWG-02) — sail-o-vision reads and writes N2K PGNs directly
 
 ## What it does
@@ -60,7 +65,7 @@ Fine-tuned weights: `~/sail-o-vision/samples/eWaSR/pretrained/ewasr_kolomverse.p
 
 ## What it's for
 
-The Raymarine stack (AIS + radar + AR200) handles vessel collision avoidance. This system covers 
+The Garmin stack (AIS + radar + MSC 10) handles vessel collision avoidance. This system covers
 what radar doesn't resolve well at close range:
 
 - Debris, logs, shipping containers low in the water
@@ -179,12 +184,20 @@ Something with a radar return but not broadcasting — fishing vessel, small cra
 deliberately AIS-dark vessel. PTZ zoom provides visual identification.
 
 **Priority 3** — Radar + AIS contact  
-Fully identified contact already tracked by Raymarine. PTZ zoom is opportunistic — confirm 
+Fully identified contact already tracked by the chartplotter. PTZ zoom is opportunistic — confirm
 vessel type, get a visual on close-passing traffic.
 
-AIS targets arrive as PGN 129038/129039, radar auto-acquired targets as PGN 128520 (Tracked
-Target Data), heading as PGN 127250, and own vessel position as PGN 129025 — all read
-directly from the N2K bus via a transparent N2K-IP bridge. No NMEA 0183 conversion layer.
+AIS targets (PGN 129038/129039, from the VHF 400), heading (PGN 127250, from the MSC 10) and own
+vessel position (PGN 129025) are read directly from the N2K bus via a transparent N2K-IP bridge.
+No NMEA 0183 conversion layer.
+
+**Radar targets are an optional input.** Garmin's GPSMAP 12x3/16x3 manual does not list PGN 128520
+(Tracked Target Data) as transmitted, so its availability is **unconfirmed**. The alternative is
+[Mayara](https://github.com/MarineYachtRadar/mayara-server), which reads the radar over Ethernet and
+does its own target tracking (see [Radar Targets via Mayara](#radar-targets-via-mayara)). When no
+radar source is running, "no radar contact" means *unknown*, not *absent*: Priority 2 cannot be
+assigned, and camera-only contacts are ranked by estimated range and bearing drift.
+
 Own vessel heading allows conversion of all contacts to absolute bearings for camera slew targeting.
 
 ## PTZ Scan Pattern
@@ -211,21 +224,56 @@ VERIFYING_TARGET → (not confirmed or timeout) → SCANNING_AHEAD
 VIDEO_TRACKING → (target lost or resolved) → SCANNING_AHEAD
 ```
 
-## PTZ Authority and Raymarine Integration
+## PTZ Authority and Garmin Integration
 
-The M300C supports slew-to-cue (radar/AIS integration) which allows the Raymarine Axiom to 
-command the camera to point at tracked targets. Sail-o-vision and the Raymarine slew-to-cue 
-system cannot both control the PTZ simultaneously — PTZ authority must be managed:
+Garmin chartplotters can point supported FLIR cameras at AIS, MARPA and waypoint targets
+(slew-to-cue), and hold a compass or vessel-relative direction. Sail-o-vision and the Garmin
+camera controls cannot both control the PTZ simultaneously — PTZ authority must be managed:
 
 - **Default**: sail-o-vision runs the scan pattern
-- **Raymarine slew-to-cue active**: sail-o-vision yields PTZ control
-- **Slew-to-cue complete**: sail-o-vision resumes scan pattern
+- **Garmin camera control active**: sail-o-vision yields PTZ control
+- **Garmin control finished**: sail-o-vision resumes scan pattern
 
-Note: Raymarine has not implemented video tracking on the M300C despite the camera supporting 
-it via ONVIF. Sail-o-vision will implement this directly — once a target is confirmed via 
+How sail-o-vision detects that a chartplotter has taken control is still open. One option is to watch
+for camera movement that sail-o-vision did not command.
+
+M300C support on the GPSMAP 1223/1623 specifically should be confirmed with Garmin or the dealer.
+
+Sail-o-vision will implement video tracking directly — once a target is confirmed via
 zoom-and-verify, a lightweight OpenCV tracker (CSRT or KCF, running on CPU alongside YOLO 
 on GPU) keeps the camera locked on the target -- possibly while inference continues on the 
 zoomed view.
+
+## Boat Network and IP Plan
+
+Garmin marine Ethernet devices use 172.16.0.0/12 (172.16.x.x to 172.31.x.x), and Garmin radars are
+reported to sit at a fixed 172.16.2.0. Any computer that talks to the radar needs an address in that range.
+This is Garmin's scheme, so it applies whatever software is used.
+
+The Jetson therefore connects to two separate networks:
+
+| Jetson interface | Address | Purpose |
+|---|---|---|
+| Wired port: Garmin Marine Network | Static, e.g. 172.16.3.150, mask 255.240.0.0, **no gateway** | Radar, and probably the M300C |
+| USB Ethernet or Wi-Fi: boat LAN | e.g. 192.168.50.x, normal gateway | Web UI, Starlink, SSH |
+
+Rules:
+
+- Keep every other network out of 172.16–172.31: router, Starlink, Victron, VPNs.
+- Docker's default networks start at 172.17.x.x, inside Garmin's range. If Docker runs on the Jetson,
+  move its address pools elsewhere (`bip` and `default-address-pools` in `/etc/docker/daemon.json`).
+- Do not bridge the two networks, and do not put a DHCP server on the Garmin side.
+- Check that the Jetson's address is unused; 172.16.3.150 is an example, not a reserved address.
+- The radar connection must be wired. Its data is multicast, which Wi-Fi carries badly.
+
+Wiring:
+
+- The M300C needs a Garmin PoE isolation coupler (010-10580-10) to join the Garmin Marine Network.
+- The VHF 400 needs adapter cable 010-12531-01 to join a Garmin Marine Network. Connect its NMEA 2000
+  port as well, because sail-o-vision reads AIS from there.
+
+**To confirm:** how the M300C gets its address on this network. If it can change, find the camera by
+ONVIF discovery instead of configuring a fixed address.
 
 ## Installation
 
@@ -387,31 +435,51 @@ Open `http://jetson.local:5000` in any browser on your local network.
 
 **Synthetic AIS targets** — confirmed contacts injected directly onto the N2K bus as
 synthetic Class B AIS entries (PGN 129039 for position, PGN 129809/129810 for vessel
-name label). Axiom displays them as named chart targets. The AIS700 transponder ignores
-these (PGNs 129038/129039 are Transmit-only on the AIS700 — no ITU re-broadcast risk).
+name label). The GPSMAP 12x3/16x3 manual lists all of these as received. The VHF 400's manual lists
+AIS PGNs as transmit-only, so by documentation it ignores synthetic targets and will not
+re-broadcast them. Bench-test both before relying on them.
 
 **Alert PGN 126983** — sail-o-vision encodes and transmits PGN 126983 directly onto
-the N2K bus. Triggers the Axiom's internal buzzer for Emergency Alarm class alerts.
-Acknowledgement returns PGN 126984 from the Axiom.
+the N2K bus. The GPSMAP 12x3/16x3 manual lists 126983 as received and 126984 (Alert Response) as
+transmitted. Whether an external alert sounds the plotter's alarm needs a bench test.
 
 Both paths go directly from sail-o-vision to the N2K bus via the same bridge interface
-used for sensor inputs. Signal K is not in the Axiom integration path.
+used for sensor inputs. Signal K is not in the chartplotter integration path.
 
-### N2K Integration
+### Radar Targets via Mayara
+
+[Mayara](https://github.com/MarineYachtRadar/mayara-server) is an open-source radar server that runs
+alongside the chartplotter. It can run on the Jetson: it ships a statically linked ARM64 Linux binary,
+and its documentation asks for only 32 MB of RAM. CPU load alongside the vision pipeline has not been measured.
+
+- **Status:** its docs list the Fantom 18, but Garmin support is still "awaiting real-hardware validation".
+- **Output:** tracked targets with CPA/TCPA, over a Signal K-style HTTP/WebSocket API on port 6502.
+- **Needs:** a wired 172.16.0.0/12 address, plus heading and position from Signal K or NMEA 0183. It does
+  not read NMEA 2000 directly, so the Signal K server supplies this.
+- **Control:** it can also change radar settings. Sail-o-vision should only read targets and leave radar
+  control to the chartplotters.
+
+```bash
+# Try it now with a simulated radar, then open http://jetson.local:6502
+mayara-server --emulator --no-telemetry
+
+# On the boat (interface name and Signal K address are examples)
+mayara-server --brand garmin --interface eth0 --targets arpa \
+    --navigation-address ws:127.0.0.1:3000 --no-telemetry
+```
 
 ### PTZ Control
 - ONVIF PTZ control of FLIR M300C
 - Automated 180° horizon scan pattern (5 min ahead, 30s each flank, tunable)
 - Zoom-and-verify on flagged bearings per target priority queue
-- PTZ authority management between sail-o-vision and Raymarine slew-to-cue
+- PTZ authority management between sail-o-vision and Garmin slew-to-cue
 - Video tracking via OpenCV CSRT/KCF tracker to maintain camera lock on confirmed targets
   while YOLO continues inference on the zoomed view
 
 ### Collision Alarms
 For Priority 1 targets (camera-only, no AIS, no radar) on a collision course:
 
-- **Primary**: PGN 126983 (Alert) transmitted directly by sail-o-vision onto the N2K bus — triggers Axiom buzzer. Axiom support confirmed (LightHouse 4 doc 81406).
-- **Proprietary fallback**: Raymarine PGN 65228 — undocumented by Raymarine, reverse-engineered by Yacht Devices ([source](https://www.yachtd.com/news/ais_mob_plb.html)). Byte 4: alarm state (0 = cleared, 1 = active, 2 = dismissed); byte 5: alarm type. Experimental; likely not needed if PGN 126983 works on the Axiom.
+- **Primary**: PGN 126983 (Alert) transmitted directly by sail-o-vision onto the N2K bus. Listed as received by the GPSMAP 12x3/16x3; audible behaviour needs a bench test.
 - **Web UI**: Audio/visual alert via sail-o-vision web interface as a secondary channel.
 
 ### Alert Severity Hierarchy
@@ -431,17 +499,16 @@ device that triggers a physical audible alarm when it receives NMEA 2000 Alert P
 - Provides a standards-based audible alert path that doesn't depend on MFD display behavior
 - The NMEA organisation has mandated all MFDs to output alert PGN information onto the 
   NMEA 2000 network, suggesting increasing standardisation of alert PGN support
-- If the Axiom supports receiving external alert PGNs (needs verification), sail-o-vision 
-  could trigger both a NavAlarm audible alert and an Axiom display alert through the same 
+- Sail-o-vision could trigger both a NavAlarm audible alert and a chartplotter alert through the same
   PGN 126983 transmission
 - Uses the same N2K bridge as all other sail-o-vision N2K I/O (no additional hardware needed)
 
-Note: Axiom receiving external PGN 126983 alerts is confirmed via LightHouse 4 doc 81406 — needs bench verification with hardware connected.
+Note: this is the fallback if bench testing shows the GPSMAPs display external alerts but do not sound them.
 
 ### Interesting Third-Party Hardware - Digital Yacht NavAlert
 [NavAlert](https://digitalyacht.co.uk/product/navalert/) is an NMEA 2000 monitor and 
 alert solution with custom anchor and collision alarms, configurable thresholds for any 
-N2K parameter, and pop-up alarms on Garmin MFDs (Raymarine compatibility unverified).
+N2K parameter, and pop-up alarms on Garmin MFDs.
 
 Sail-o-vision could implement equivalent collision alarm logic in software for 
 camera-detected contacts, without requiring the NavAlert hardware:
@@ -455,10 +522,10 @@ camera-detected contacts, without requiring the NavAlert hardware:
   requires tracking bearing rate of change over multiple detections to estimate target 
   motion
 - Once CPA/TCPA is estimated, sail-o-vision transmits PGN 126983 directly onto the N2K bus,
-  triggering NavAlarm (audible) and the Axiom display
+  triggering NavAlarm (audible) and the chartplotter display
 
 This would give sail-o-vision genuine collision avoidance capability for the class of 
-contacts that Raymarine cannot see — the primary threat scenario the system is designed 
+contacts that the Garmin system cannot see — the primary threat scenario the system is designed
 for.
 
 ### Marine Tuning

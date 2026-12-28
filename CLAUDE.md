@@ -19,7 +19,11 @@ For ground truth on any specific claim, read the actual code in this repo and on
   - ONVIF Profile S support for this specific firmware is **unverified** — some early M300C firmware revisions are RTSP-only without the PTZ control channel. Check FLIR docs for the unit's firmware version.
 - **Compute**: Jetson Orin Nano Super Dev Kit, 67 TOPS, 8 GB unified memory, ~$249 (released December 2024).
   - Replaces the original Jetson Orin Nano Dev Kit recommendation ($499, 40 TOPS).
-- **MFD**: Raymarine (existing install).
+- **Electronics**: Garmin (planned; earlier docs assumed Raymarine).
+  - GPSMAP 1623 and 2× GPSMAP 1223, GMR Fantom 18x radar, Reactor 40 autopilot.
+  - Signal VHF 400 with built-in AIS transponder, MSC 10 satellite compass (heading/attitude/heave), DST810, gWind.
+  - PGN 128520 (radar targets) from the GPSMAP is **unconfirmed**. Mayara server is the alternative. Treat radar as an optional input.
+  - Garmin Ethernet uses 172.16.0.0/12. Keep other networks, including Docker, out of that range. See the IP plan in `README.md`.
 - **Total system power**: ~83–98 W continuous (camera + Jetson + ancillaries).
 
 Possible future camera upgrade: FLIR M332 or M364 (thermal capability is the current gap; another buyer of the same boat model is going thermal).
