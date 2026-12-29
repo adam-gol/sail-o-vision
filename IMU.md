@@ -40,7 +40,7 @@ III) cross-referenced against the onboard measurements.
 
 The IMU subsystem does **not** replace the Garmin MSC 10, which is the primary
 source of vessel heading, pitch, and roll for the navigation network. The MSC 10 attitude
-data (PGN 127257) is available via SignalK and is used as a low-frequency anchor for the
+data (PGN 127257) is available from the N2K bus and is used as a low-frequency anchor for the
 heave Kalman filter.
 
 ---
@@ -294,7 +294,7 @@ Python libraries).
 
 - Raw accelerometer data (ax, ay, az) at 100 Hz from ISM330DHCX, body frame, in g
 - Raw gyroscope data (gx, gy, gz) at 100 Hz from ISM330DHCX, body frame, in °/s
-- Vessel attitude (roll, pitch, heading) from the MSC 10 via SignalK (rate to be confirmed), used as
+- Vessel attitude (roll, pitch, heading) from the MSC 10 via N2K (rate to be confirmed), used as
   low-frequency Kalman anchor
 
 ### Pipeline
@@ -302,7 +302,7 @@ Python libraries).
 **Stage 1 — Attitude estimation (AHRS)**
 
 A Madgwick filter fuses the ISM330DHCX gyroscope and accelerometer at 100 Hz to produce
-a high-rate attitude estimate (roll φ, pitch θ, heading ψ). MSC 10 attitude from SignalK
+a high-rate attitude estimate (roll φ, pitch θ, heading ψ). MSC 10 attitude from N2K
 is fused as a low-frequency correction, preventing gyroscope yaw drift and anchoring
 the attitude estimate to the navigation network reference.
 
@@ -395,7 +395,7 @@ with a reference instrument.
 
 The IMU subsystem runs as a Python process on the Jetson Orin Nano, alongside the
 sail-o-vision vision pipeline. It produces outputs consumed by the vision pipeline for
-sea state context and by the SignalK plugin for network distribution.
+sea state context and by the web UI.
 
 ### Dependencies
 
@@ -407,10 +407,10 @@ sea state context and by the SignalK plugin for network distribution.
 ### Outputs
 
 - Heave displacement time series (internal, 100 Hz)
-- Significant wave height Hs (SignalK, updated every 20 minutes)
-- Mean period Tz (SignalK, updated every 20 minutes)
-- Peak period Tp (SignalK, updated every 20 minutes)
-- Instantaneous roll and pitch (SignalK, 10 Hz, supplementary to MSC 10)
+- Significant wave height Hs (web UI, updated every 20 minutes)
+- Mean period Tz (web UI, updated every 20 minutes)
+- Peak period Tp (web UI, updated every 20 minutes)
+- Instantaneous roll and pitch (internal, 10 Hz, supplementary to MSC 10)
 
 ### Configuration File
 

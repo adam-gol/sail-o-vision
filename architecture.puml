@@ -13,8 +13,6 @@ component [DST810 / gWind\nReactor 40 Autopilot] as other
 component [GMR Fantom 18x\nRadar] as radar
 component [GPSMAP 1623\n2x GPSMAP 1223] as mfd
 
-component [Signal K Server\n:3000] as signalk
-
 package "Jetson Orin Nano Super" {
   component [sail-o-vision\nDetection Pipeline] as sov
   component [Mayara Server\n:6502 (optional)] as mayara
@@ -29,7 +27,6 @@ vhf400 -up- n2k : "TX: PGN 129038/129039\n(AIS vessel reports)"
 msc10 -up- n2k : "TX: PGN 127250 (heading)\nTX: PGN 127257 (attitude)\nTX: PGN 127252 (heave)"
 other -up- n2k
 mfd -up- n2k : "RX: PGN 129038/129039\n(real + synthetic AIS)\nRX: PGN 129809/129810\n(vessel name label)\nRX: PGN 126983 (Alert)\nTX: PGN 126984 (Alert ACK)"
-signalk -up- n2k 
 can -up- n2k : "N2K drop cable"
 
 ' ---- Garmin Marine Network connections ---
@@ -41,13 +38,10 @@ mfd -down- gmn
 
 ' --- Radar targets (optional) ---
 mayara --> sov : "tracked targets\n(CPA/TCPA)"
-signalk --> mayara : "heading, position"
+sov --> mayara : "NMEA 0183 UDP\n(HDT, RMC)"
 
 ' --- Direct CAN connection ---
 sov <-up-> can : "J17 header, can0 (250 kbit/s)\nRX: PGN 129038/129039 (AIS targets)\nRX: PGN 128520 (radar targets,\nunconfirmed on GPSMAP)\nRX: PGN 127250 (heading)\nRX: PGN 129025 (own position)\nRX: PGN 127257/127252\n(attitude, heave)\nTX: PGN 129039\n(synthetic contacts)\nTX: PGN 129809/129810\nTX: PGN 126983 (Alert)"
-
-' --- sail-o-vision → Signal K ---
-sov <-up-> signalk : "populate\nsafehelm.virtual\n(802.3/802.11 IP Network)"
 
 ' --- M300C live ---
 'sov <--> m300c : "ONVIF PTZ\nAbsoluteMove / GetStatus\nRTSP (HD video)"

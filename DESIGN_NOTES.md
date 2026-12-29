@@ -108,7 +108,9 @@ The radar is a Garmin GMR Fantom 18x. The radar input must accept targets from e
 
 **To settle PGN 128520:** ask Garmin directly; request PGN 126464 (PGN list) from a real unit; then log the bus while tracking a real MARPA target.
 
-**Mayara on the Jetson:** the ARM64 release is a statically linked binary, so it does not depend on JetPack libraries. It needs a wired address in Garmin's 172.16.0.0/12 range (see the IP plan in README.md), and heading/position from Signal K or NMEA 0183. Sail-o-vision reads targets only; radar control stays with the chartplotters. CPU load alongside the vision pipeline has not been measured.
+**Mayara on the Jetson:** the ARM64 release is a statically linked binary, so it does not depend on JetPack libraries. It needs a wired address in Garmin's 172.16.0.0/12 range (see the IP plan in README.md), and true heading and position, which sail-o-vision supplies (see below). Sail-o-vision reads targets only; radar control stays with the chartplotters. CPU load alongside the vision pipeline has not been measured.
+
+**Navigation feed to Mayara:** Mayara cannot read NMEA 2000, but it accepts NMEA 0183 over UDP. Sail-o-vision sends it HDT (true heading) and RMC (position, course, speed) on `127.0.0.1:10110`. If PGN 127250 gives magnetic heading, apply the variation from PGN 127258 first. Mayara discards values that stop updating, so send continuously, and stop sending if the N2K source goes stale rather than repeating old values. Not yet written.
 
 ---
 
@@ -165,7 +167,7 @@ Confirmed contacts are injected onto the N2K bus as synthetic AIS entries so the
 
 **VHF 400 transponder:** The AIS transponder is built into the Garmin Signal VHF 400. Its manual lists the AIS PGNs (129038/129039/129040/129041/129794/129809/129810) as Transmit only. Its Receive list contains only network housekeeping, alert configuration (126986) and heading (127250). By documentation, synthetic contacts on the bus are ignored and will not be re-broadcast. Confirm by bench test before use.
 
-**Self-echo:** Synthetic contacts are visible to every listener on the bus, including sail-o-vision's own AIS input, Signal K, and Mayara through Signal K. Sail-o-vision must drop its own synthetic MMSIs on receive. Otherwise a camera-only contact would appear to have AIS and be downgraded to Priority 3.
+**Self-echo:** Synthetic contacts are visible to every listener on the bus, including sail-o-vision's own AIS input and Signal K if one is installed. Sail-o-vision must drop its own synthetic MMSIs on receive. Otherwise a camera-only contact would appear to have AIS and be downgraded to Priority 3.
 
 **GPSMAP receives:** PGNs 129038, 129039, 129040, 129794, 129809 and 129810 are listed as Receive in the 12x3/16x3 manual. 129041 (AtoN) is not listed.
 
@@ -175,7 +177,7 @@ Confirmed contacts are injected onto the N2K bus as synthetic AIS entries so the
 
 The GPSMAP 12x3/16x3 manual lists PGN 126983 (Alert), 126985 (Alert Text), 126987 and 126988 as received, and 126984 (Alert Response) as transmitted. How the plotter displays and sounds an external alert, including `Emergency Alarm` types, needs a bench test.
 
-sail-o-vision encodes and transmits PGN 126983 directly onto the N2K bus via the same CAN interface used for all other N2K I/O. Signal K is not in this path.
+sail-o-vision encodes and transmits PGN 126983 directly onto the N2K bus via the same CAN interface used for all other N2K I/O.
 
 **Fallback:** if the GPSMAP shows external alerts but does not sound them, a Digital Yacht NavAlarm on the N2K bus provides an audible alarm from the same PGN 126983.
 
@@ -183,7 +185,7 @@ sail-o-vision encodes and transmits PGN 126983 directly onto the N2K bus via the
 
 ## N2K Integration
 
-sail-o-vision is a node on the N2K bus, connected through the Jetson's own CAN controller (header J17) and an isolated transceiver. No NMEA 0183 conversion layer; no Signal K intermediary in the data path. Wiring, setup and rollout steps are in README.md.
+sail-o-vision is a node on the N2K bus, connected through the Jetson's own CAN controller (header J17) and an isolated transceiver. No NMEA 0183 conversion layer and no Signal K server in the data path. Wiring, setup and rollout steps are in README.md.
 
 **Why direct CAN:** it removes a separate gateway and its latency. Linux exposes the bus as a network interface (`can0`, SocketCAN), which several programs on the Jetson can share.
 
@@ -192,8 +194,6 @@ sail-o-vision is a node on the N2K bus, connected through the Jetson's own CAN c
 **Software:** the Python [`nmea2000`](https://pypi.org/project/nmea2000/) library supports SocketCAN (through python-can) and the gateways, but needs Python 3.11+. JetPack 6 has 3.10, so this depends on the JetPack 7 upgrade or a separate Python environment.
 
 **Bus behaviour:** to transmit, sail-o-vision must claim its own N2K address and answer the standard ISO requests. Some gateways would otherwise handle this. Check whether the chosen library does so before writing it by hand.
-
-**Signal K:** it can read the same `can0` if it runs on the Jetson. On another machine, it needs its own N2K connection.
 
 **Inputs (RX):**
 - PGN 129038 / 129039 — AIS Class A/B position reports (from VHF 400)
@@ -212,7 +212,10 @@ Sail-o-vision must never transmit steering or navigation PGNs. A Reactor 40 auto
 
 All contacts converted to absolute bearings using own-vessel heading for PTZ slew targeting.
 
-**Signal K:** sail-o-vision also publishes detections to Signal K (`safehelm.virtual`) as a secondary output for Signal K users (OpenCPN, dashboards, etc.). This is independent of the N2K bus write path — Signal K is not used to relay any of the TX PGNs above.
+**Signal K (optional add-on):** not part of the core design. It is worth adding only for OpenCPN, a shore dashboard, or whole-boat logging. If it is added:
+- Sail-o-vision can publish detections to it (`safehelm.virtual`) as a secondary output.
+- On the Jetson it can share `can0`. On another machine it needs its own N2K connection.
+- Its N2K output must exclude the AIS PGNs (129038/129039/129040/129041/129809/129810), so that contacts are not duplicated on the bus.
 
 ---
 

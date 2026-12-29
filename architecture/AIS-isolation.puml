@@ -10,11 +10,6 @@ component [Garmin GPSMAP\n1623 / 1223] as mfd
 component [Signal VHF 400\n(AIS transponder)] as vhf400
 component [VHF 156 MHz\nAIS Broadcast] as air
 
-package "Signal K Server" {
-  component [Vessel Store] as store
-  component [N2K Output Provider] as n2k_out
-}
-
 ' --- Synthetic contacts and alerts: direct to N2K ---
 sov --> bridge : "TX: PGN 129039, 129809/129810\n(synthetic contacts)\nTX: PGN 126983 (Alert)"
 bridge <--> n2k
@@ -28,12 +23,6 @@ vhf400 <--> air : "own vessel only"
 
 ' --- Receive path ---
 bridge --> sov : "real AIS\n+ own synthetic echo"
-
-' --- Signal K: secondary output only ---
-sov --> store : "WebSocket delta\nsource: safehelm.virtual"
-n2k --> store : "bus data, including\nsynthetic contacts"
-store --> n2k_out
-n2k_out --> n2k : "own-vessel PGNs only"
 
 note bottom of vhf400
   Layer 1 (transponder):
@@ -49,13 +38,6 @@ note right of sov
   receive, or a camera-only contact
   looks like it has AIS.
   MMSI range TBD (bench test).
-end note
-
-note bottom of n2k_out
-  Layer 3 (hard gate):
-  AIS PGNs 129038/129039/129040/
-  129041/129809/129810 excluded,
-  so contacts are not duplicated.
 end note
 
 @enduml

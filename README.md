@@ -477,7 +477,7 @@ the N2K bus. The GPSMAP 12x3/16x3 manual lists 126983 as received and 126984 (Al
 transmitted. Whether an external alert sounds the plotter's alarm needs a bench test.
 
 Both paths go directly from sail-o-vision to the N2K bus via the same CAN interface
-used for sensor inputs. Signal K is not in the chartplotter integration path.
+used for sensor inputs. Signal K is not required; see [Signal K (optional)](#signal-k-optional).
 
 ### Radar Targets via Mayara
 
@@ -487,8 +487,8 @@ and its documentation asks for only 32 MB of RAM. CPU load alongside the vision 
 
 - **Status:** its docs list the Fantom 18, but Garmin support is still "awaiting real-hardware validation".
 - **Output:** tracked targets with CPA/TCPA, over a Signal K-style HTTP/WebSocket API on port 6502.
-- **Needs:** a wired 172.16.0.0/12 address, plus heading and position from Signal K or NMEA 0183. It does
-  not read NMEA 2000 directly, so the Signal K server supplies this.
+- **Needs:** a wired 172.16.0.0/12 address, plus true heading and position. It does not read NMEA 2000, so
+  sail-o-vision sends it NMEA 0183 HDT and RMC sentences over local UDP. This feed is not yet written.
 - **Control:** it can also change radar settings. Sail-o-vision should only read targets and leave radar
   control to the chartplotters.
 
@@ -496,10 +496,16 @@ and its documentation asks for only 32 MB of RAM. CPU load alongside the vision 
 # Try it now with a simulated radar, then open http://jetson.local:6502
 mayara-server --emulator --no-telemetry
 
-# On the boat (interface name and Signal K address are examples)
+# On the boat (the interface name is an example)
 mayara-server --brand garmin --interface eth0 --targets arpa \
-    --navigation-address ws:127.0.0.1:3000 --no-telemetry
+    --nmea0183 --navigation-address udp:127.0.0.1:10110 --no-telemetry
 ```
+
+### Signal K (optional)
+
+Sail-o-vision does not need Signal K: it reads and writes NMEA 2000 itself. Add a Signal K server only for
+other uses, such as OpenCPN, a shore dashboard, or logging the whole boat's data. Sail-o-vision could then
+publish its detections there as an extra output.
 
 ### PTZ Control
 - ONVIF PTZ control of FLIR M300C

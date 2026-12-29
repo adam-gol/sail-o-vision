@@ -161,7 +161,9 @@ Standard mAP is **not the right metric for navigation safety**. The chosen frame
 
 ## Marine integration
 
-### SignalK
+### SignalK (optional)
+**Not part of the core design.** Sail-o-vision reads and writes NMEA 2000 directly. Signal K is only worth adding for OpenCPN, a shore dashboard, or whole-boat logging.
+
 Open marine data bus (JSON over WebSocket/HTTP). Runs on a Raspberry Pi or directly on the Jetson. Detections published as custom SignalK paths, e.g.:
 
 ```
@@ -173,7 +175,7 @@ vessels.self.sensors.ai_vision.detections.0
   .timestamp             "2026-04-23T14:23:11Z"
 ```
 
-Downstream: OpenCPN chart overlay, NMEA 2000 bridge to chartplotter, Starlink → shore dashboard. **Output plugin not yet built.**
+Downstream: OpenCPN chart overlay, Starlink → shore dashboard. **Output plugin not yet built.**
 
 ### PTZ control (ONVIF)
 Python ONVIF for M300C PTZ control. Camera not yet arrived; firmware ONVIF support unverified.
@@ -229,7 +231,7 @@ There was discussion of a web interface at `http://jetson.local:5000` with live 
 1. **TensorRT optimization** of eWaSR and YOLO — `trtexec` available on Jetson; eWaSR has `export.py` for ONNX; Ultralytics has built-in TensorRT export. Target: 15–20+ FPS.
 2. **RTSP live feed integration**
 3. **Own-vessel masking** (when boat built — masks out own rigging/deck from frame)
-4. **SignalK output plugin**
+4. **NMEA 2000 interface over CAN** (SignalK output is an optional extra, later)
 5. **PTZ control via ONVIF** when M300C arrives
 6. **Horizon scan loop** for sub-pixel distant targets
 7. **Mixed-dataset training** (KOLOMVERSE + SMD + MVTD) for cross-domain generalization
