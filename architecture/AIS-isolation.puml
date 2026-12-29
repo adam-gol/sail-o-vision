@@ -4,7 +4,7 @@ skinparam componentStyle rectangle
 skinparam defaultFontName Monospaced
 
 component [sail-o-vision] as sov
-component [N2K-IP Bridge] as bridge
+component [CAN Interface\n(can0 + isolated transceiver)] as bridge
 interface "N2K Bus (CAN)" as n2k
 component [Garmin GPSMAP\n1623 / 1223] as mfd
 component [Signal VHF 400\n(AIS transponder)] as vhf400

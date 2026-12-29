@@ -23,6 +23,7 @@ For ground truth on any specific claim, read the actual code in this repo and on
   - GPSMAP 1623 and 2× GPSMAP 1223, GMR Fantom 18x radar, Reactor 40 autopilot.
   - Signal VHF 400 with built-in AIS transponder, MSC 10 satellite compass (heading/attitude/heave), DST810, gWind.
   - PGN 128520 (radar targets) from the GPSMAP is **unconfirmed**. Mayara server is the alternative. Treat radar as an optional input.
+  - The Jetson is planned to join NMEA 2000 directly through its CAN header (J17) and an isolated transceiver; a commercial gateway is the fallback.
   - Garmin Ethernet uses 172.16.0.0/12. Keep other networks, including Docker, out of that range. See the IP plan in `README.md`.
 - **Total system power**: ~83–98 W continuous (camera + Jetson + ancillaries).
 

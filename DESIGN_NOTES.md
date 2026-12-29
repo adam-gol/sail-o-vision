@@ -175,7 +175,7 @@ Confirmed contacts are injected onto the N2K bus as synthetic AIS entries so the
 
 The GPSMAP 12x3/16x3 manual lists PGN 126983 (Alert), 126985 (Alert Text), 126987 and 126988 as received, and 126984 (Alert Response) as transmitted. How the plotter displays and sounds an external alert, including `Emergency Alarm` types, needs a bench test.
 
-sail-o-vision encodes and transmits PGN 126983 directly onto the N2K bus via the same bridge interface used for all other N2K I/O (python-can or equivalent). Signal K is not in this path.
+sail-o-vision encodes and transmits PGN 126983 directly onto the N2K bus via the same CAN interface used for all other N2K I/O. Signal K is not in this path.
 
 **Fallback:** if the GPSMAP shows external alerts but does not sound them, a Digital Yacht NavAlarm on the N2K bus provides an audible alarm from the same PGN 126983.
 
@@ -183,7 +183,17 @@ sail-o-vision encodes and transmits PGN 126983 directly onto the N2K bus via the
 
 ## N2K Integration
 
-sail-o-vision communicates with the N2K bus directly via a transparent N2K-IP bridge (e.g. Actisense NGT-1 USB, Actisense W2K-1, or Yacht Devices YDWG-02). No NMEA 0183 conversion layer; no Signal K intermediary in the data path.
+sail-o-vision is a node on the N2K bus, connected through the Jetson's own CAN controller (header J17) and an isolated transceiver. No NMEA 0183 conversion layer; no Signal K intermediary in the data path. Wiring, setup and rollout steps are in README.md.
+
+**Why direct CAN:** it removes a separate gateway and its latency. Linux exposes the bus as a network interface (`can0`, SocketCAN), which several programs on the Jetson can share.
+
+**Fallback:** a commercial gateway (e.g. Actisense NGT-1 USB, Actisense W2K-1, or Yacht Devices YDWG-02). Keep all N2K I/O behind one small interface in the code so either can be used.
+
+**Software:** the Python [`nmea2000`](https://pypi.org/project/nmea2000/) library supports SocketCAN (through python-can) and the gateways, but needs Python 3.11+. JetPack 6 has 3.10, so this depends on the JetPack 7 upgrade or a separate Python environment.
+
+**Bus behaviour:** to transmit, sail-o-vision must claim its own N2K address and answer the standard ISO requests. Some gateways would otherwise handle this. Check whether the chosen library does so before writing it by hand.
+
+**Signal K:** it can read the same `can0` if it runs on the Jetson. On another machine, it needs its own N2K connection.
 
 **Inputs (RX):**
 - PGN 129038 / 129039 — AIS Class A/B position reports (from VHF 400)

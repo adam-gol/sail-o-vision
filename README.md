@@ -14,7 +14,8 @@ forward arc, with a web-based live view and alert system.
   - GMR Fantom 18x radar
   - MSC 10 satellite compass (heading, attitude, heave)
   - DST810 (depth/speed/temperature), gWind (wind), Reactor 40 autopilot
-- Transparent N2K-IP bridge (e.g. Actisense NGT-1/W2K-1 or Yacht Devices YDWG-02) — sail-o-vision reads and writes N2K PGNs directly
+- Isolated CAN transceiver connecting the Jetson's CAN header (J17) to the NMEA 2000 bus — sail-o-vision reads and writes N2K PGNs directly
+  - Fallback: a commercial gateway (e.g. Actisense NGT-1/W2K-1 or Yacht Devices YDWG-02)
 
 ## What it does
 
@@ -188,7 +189,7 @@ Fully identified contact already tracked by the chartplotter. PTZ zoom is opport
 vessel type, get a visual on close-passing traffic.
 
 AIS targets (PGN 129038/129039, from the VHF 400), heading (PGN 127250, from the MSC 10) and own
-vessel position (PGN 129025) are read directly from the N2K bus via a transparent N2K-IP bridge.
+vessel position (PGN 129025) are read directly from the N2K bus over the Jetson's CAN interface.
 No NMEA 0183 conversion layer.
 
 **Radar targets are an optional input.** Garmin's GPSMAP 12x3/16x3 manual does not list PGN 128520
@@ -274,6 +275,38 @@ Wiring:
 
 **To confirm:** how the M300C gets its address on this network. If it can change, find the camera by
 ONVIF discovery instead of configuring a fixed address.
+
+## NMEA 2000 Connection
+
+The Jetson connects directly to the NMEA 2000 bus. The Orin Nano dev kit has a CAN controller on a 4-pin
+header (J17), which needs an external transceiver between it and an NMEA 2000 drop cable. A commercial
+gateway is the fallback if the direct connection proves unreliable. This has not been built or tested yet.
+
+Hardware:
+
+- Use an **isolated** transceiver with 3.3 V logic. The autopilot is on this bus.
+- Do not power the Jetson from NMEA 2000. Keep its separate supply.
+- Remove or disable any 120 Ω resistor on the transceiver board. The backbone already has a terminator at each end.
+- **Verify the J17 pin order before wiring.** NVIDIA's developer guide gives pin 1 as CAN_RX and pin 2 as
+  CAN_TX; the carrier board specification appears to give the opposite.
+
+Bring the interface up at NMEA 2000's 250 kbit/s, listen-only at first:
+
+```bash
+sudo modprobe can && sudo modprobe can_raw && sudo modprobe mttcan
+sudo ip link set can0 type can bitrate 250000 listen-only on
+sudo ip link set can0 up
+candump can0    # from the can-utils package
+```
+
+If `can0` does not appear or stays silent, check the pin configuration steps in NVIDIA's
+[CAN guide](https://docs.nvidia.com/jetson/archives/r36.4.3/DeveloperGuide/HR/ControllerAreaNetworkCan.html).
+
+Rollout:
+
+1. Listen-only on the boat: log the bus, including a check for PGN 128520.
+2. Transmit alerts and synthetic AIS on a bench network, away from the autopilot.
+3. Transmit on the boat only after step 2 works.
 
 ## Installation
 
@@ -443,7 +476,7 @@ re-broadcast them. Bench-test both before relying on them.
 the N2K bus. The GPSMAP 12x3/16x3 manual lists 126983 as received and 126984 (Alert Response) as
 transmitted. Whether an external alert sounds the plotter's alarm needs a bench test.
 
-Both paths go directly from sail-o-vision to the N2K bus via the same bridge interface
+Both paths go directly from sail-o-vision to the N2K bus via the same CAN interface
 used for sensor inputs. Signal K is not in the chartplotter integration path.
 
 ### Radar Targets via Mayara
@@ -501,7 +534,7 @@ device that triggers a physical audible alarm when it receives NMEA 2000 Alert P
   NMEA 2000 network, suggesting increasing standardisation of alert PGN support
 - Sail-o-vision could trigger both a NavAlarm audible alert and a chartplotter alert through the same
   PGN 126983 transmission
-- Uses the same N2K bridge as all other sail-o-vision N2K I/O (no additional hardware needed)
+- Uses the same N2K connection as all other sail-o-vision I/O (no additional interface needed)
 
 Note: this is the fallback if bench testing shows the GPSMAPs display external alerts but do not sound them.
 
