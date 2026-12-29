@@ -1,3 +1,7 @@
+> **Historical notes.** These are saved chat excerpts from when the boat was planned with Raymarine
+> electronics. It will have Garmin instead, so the Axiom, DataHub and LightHouse advice below is obsolete.
+> See [DESIGN_NOTES.md](DESIGN_NOTES.md) for the current design.
+
 That is a textbook automated "Slew-to-Cue" architecture. It is the gold standard for high-end maritime situational awareness, but it introduces specific computer vision challenges when moving from wide-angle detection to high-zoom tracking.
 ## The Two-Step AI Workflow You Are Building
 

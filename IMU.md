@@ -1,5 +1,17 @@
 # IMU Subsystem — Heave and Wave Sensing
 
+> **Status (December 2026): on hold, probably not needed.** The boat will have a Garmin MSC 10
+> satellite compass, which transmits heading (PGN 127250), attitude (PGN 127257) and heave
+> (PGN 127252, published accuracy 8 cm RMS). The plan is to log MSC 10 heave and compute Hs, Tz
+> and Tp from it, using the Wave Height Statistics section below unchanged.
+>
+> **Before dropping the custom IMU, confirm:** the MSC 10's heave output rate, and that its heave
+> is usable at swell periods. The custom hardware design below is kept as the fallback.
+>
+> **MSC 10 mounting (decide during the build):** clear sky view with nothing more than 5° above it,
+> not shaded by the mast or a radome, preferably above the radar beam, at least 1 m from a VHF antenna, and
+> away from ferrous metal. Calibrate its backup magnetic compass.
+
 ## Overview
 
 This document describes the design, hardware selection, installation, calibration, and
@@ -26,9 +38,9 @@ Wave direction cannot be determined from a single hull-mounted IMU and is not an
 of this subsystem. Wave direction is obtained from forecast sources (e.g. NOAA WAVEWATCH
 III) cross-referenced against the onboard measurements.
 
-The IMU subsystem does **not** replace the Raymarine AR200, which remains the primary
-source of vessel heading, pitch, and roll for the navigation network. The AR200 attitude
-data (PGN 127257) is available via SignalK and is used as a low-frequency anchor for the
+The IMU subsystem does **not** replace the Garmin MSC 10, which is the primary
+source of vessel heading, pitch, and roll for the navigation network. The MSC 10 attitude
+data (PGN 127257) is available from the N2K bus and is used as a low-frequency anchor for the
 heave Kalman filter.
 
 ---
@@ -52,12 +64,12 @@ The MMC5983MA (MEMSIC) provides:
 
 - 3-axis magnetometer: 18-bit resolution, no known silicon bugs
 - Used for compass heading in the onboard AHRS filter
-- Magnetometer heading is supplementary to the AR200; heave computation does not
+- Magnetometer heading is supplementary to the MSC 10; heave computation does not
   depend on it
 
 The 9DoF variant is preferred over the 6DoF (ISM330DHCX only) because it provides
-self-contained AHRS capability independent of the AR200, enabling bench testing and
-operation as a fallback if the AR200 is unavailable. On an aluminum-hulled vessel the
+self-contained AHRS capability independent of the MSC 10, enabling bench testing and
+operation as a fallback if the MSC 10 is unavailable. On an aluminum-hulled vessel the
 magnetometer calibration is more challenging than on a GRP vessel (see Calibration
 section), but the GRP roof mounting location substantially mitigates this.
 
@@ -150,8 +162,7 @@ CoG varies with fuel, water, and crew load, so "near the CoG" is the achievable 
 
 **Distance from mast**: the mast base concentrates wiring (halyards, instruments, VHF
 coax, navigation lights) and is a large conductive fitting. The aluminum mast itself
-causes eddy current effects. Apply the same 1 meter minimum clearance used by the
-AR200 (AR200 Installation Instructions, document 87372 Rev 3, section 7.2).
+causes eddy current effects. Apply a 1 meter minimum clearance.
 
 **MPPT controllers below decks**: MPPT controllers switch current at 20–100 kHz, producing
 both magnetic fields from switching currents and RF interference. Their output wiring
@@ -254,9 +265,7 @@ The fitting computation takes less than one second on the Jetson Orin Nano.
 **Acceptance**: the operator reviews the maximum deviation figure. If below approximately
 20–25°, the calibration is accepted. If above this threshold, the magnetic environment
 at the chosen location is worse than expected and the installation location should be
-reconsidered. (The AR200 installation instructions recommend relocation if maximum
-deviation at last calibration reaches 45° or above — a more conservative threshold is
-appropriate for a raw magnetometer without Raymarine's proprietary linearization.)
+reconsidered.
 
 **Persistence**: calibration parameters are saved to a JSON file and loaded at startup.
 Recalibration is required after any significant change to the vessel's electrical
@@ -285,7 +294,7 @@ Python libraries).
 
 - Raw accelerometer data (ax, ay, az) at 100 Hz from ISM330DHCX, body frame, in g
 - Raw gyroscope data (gx, gy, gz) at 100 Hz from ISM330DHCX, body frame, in °/s
-- Vessel attitude (roll, pitch, heading) from AR200 via SignalK at ~10 Hz, used as
+- Vessel attitude (roll, pitch, heading) from the MSC 10 via N2K (rate to be confirmed), used as
   low-frequency Kalman anchor
 
 ### Pipeline
@@ -293,7 +302,7 @@ Python libraries).
 **Stage 1 — Attitude estimation (AHRS)**
 
 A Madgwick filter fuses the ISM330DHCX gyroscope and accelerometer at 100 Hz to produce
-a high-rate attitude estimate (roll φ, pitch θ, heading ψ). AR200 attitude from SignalK
+a high-rate attitude estimate (roll φ, pitch θ, heading ψ). MSC 10 attitude from N2K
 is fused as a low-frequency correction, preventing gyroscope yaw drift and anchoring
 the attitude estimate to the navigation network reference.
 
@@ -386,7 +395,7 @@ with a reference instrument.
 
 The IMU subsystem runs as a Python process on the Jetson Orin Nano, alongside the
 sail-o-vision vision pipeline. It produces outputs consumed by the vision pipeline for
-sea state context and by the SignalK plugin for network distribution.
+sea state context and by the web UI.
 
 ### Dependencies
 
@@ -398,10 +407,10 @@ sea state context and by the SignalK plugin for network distribution.
 ### Outputs
 
 - Heave displacement time series (internal, 100 Hz)
-- Significant wave height Hs (SignalK, updated every 20 minutes)
-- Mean period Tz (SignalK, updated every 20 minutes)
-- Peak period Tp (SignalK, updated every 20 minutes)
-- Instantaneous roll and pitch (SignalK, 10 Hz, supplementary to AR200)
+- Significant wave height Hs (web UI, updated every 20 minutes)
+- Mean period Tz (web UI, updated every 20 minutes)
+- Peak period Tp (web UI, updated every 20 minutes)
+- Instantaneous roll and pitch (internal, 10 Hz, supplementary to MSC 10)
 
 ### Configuration File
 
@@ -482,8 +491,7 @@ startup.
 - STMicroelectronics ISM330DHCX datasheet (DS13306)
 - MEMSIC MMC5983MA datasheet
 - NXP I2C-bus specification UM10204 (bus capacitance limits, rise time requirements)
-- Raymarine AR200 Installation Instructions, document 87372 Rev 3 (location requirements
-  section 7.2; calibration section 12.2)
+- Garmin MSC 10 Installation Instructions: https://static.garmin.com/pumac/MSC_10_Installation_EN-US.pdf
 - NVIDIA Jetson Orin Nano Developer Kit Carrier Board Specification SP-11324-001 v1.3
   (40-pin expansion header Table 3-3; I2C bus pull-up values)
 - Madgwick, S.O.H. (2010). An efficient orientation filter for inertial and inertial/

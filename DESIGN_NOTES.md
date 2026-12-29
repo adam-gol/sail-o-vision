@@ -10,13 +10,14 @@ Architectural decisions and rationale, recorded here so they survive across deve
 
 - Visible-light only (no thermal). COCO pretrained weights are a practical starting point for daylight detection. Fine-tuning is relevant primarily for low-light/night operation.
 - 30× optical zoom is a meaningful capability advantage. The system architecture actively exploits this via a scan-wide → zoom-to-verify pipeline; do not treat the M300C as a fixed-FOV camera.
-- Stabilized by AR200 AHRS. At 30× zoom, vessel pitch/roll correction matters for horizon sweep accuracy.
+- Gyro-stabilized internally; vessel attitude comes from the MSC 10 satellite compass. At 30× zoom, vessel pitch/roll correction matters for horizon sweep accuracy.
 - If connected to NMEA 0183, the camera has the capability to track 
     - Radar Cursor Tracking, which is implemented using the NMEA Radar System Data (RSD) sentence.
     - Slew to Waypoint, which uses the NMEA Bearing and Distance to Waypoint, Great Circle (BWC) sentence.
     - Radar Tracking, which uses the NMEA Tracked Target Message (TTM) sentence.
     
     But this may not be necessary with Sail-o-Vision
+- Garmin chartplotters can also command the camera (slew-to-cue on AIS, MARPA and waypoint targets), so PTZ authority must be shared. M300C support on the GPSMAP 1223/1623 specifically is to be confirmed with Garmin or the dealer.
 
 ---
 
@@ -92,6 +93,25 @@ The M300C is the only camera. A second wide-FOV camera is deferred to Phase 2.
 | 2 | Detection | Yes | No | Radar return, no AIS — fishing vessel, small craft, AIS-dark. PTZ zoom for visual ID. |
 | 3 | Detection | Yes | Yes | Fully identified contact. PTZ zoom opportunistic — confirm vessel type, visual on close traffic. |
 
+**Radar availability:** the Radar column has three states: contact, no contact, and *unavailable*. With no radar source running, every camera-only contact has unknown radar status. Do not treat that as "No": Priority 2 cannot be assigned, and camera-only contacts are ranked by estimated range and bearing drift. See Radar Target Source below.
+
+---
+
+## Radar Target Source
+
+The radar is a Garmin GMR Fantom 18x. The radar input must accept targets from either source below, or none.
+
+| Source | Status |
+|---|---|
+| PGN 128520 from the GPSMAP | **Unconfirmed.** Not in the 12x3/16x3 manual's PGN table (January 2025). The GPSMAP 1223 change history through 45.01 (September 2026) does not mention it either. The manual also lists no NMEA 0183 TTM output. |
+| Mayara server, reading the radar over Ethernet | Lists the Fantom 18 and does its own ARPA tracking with CPA/TCPA. Garmin support is implemented but awaiting real-hardware validation. |
+
+**To settle PGN 128520:** ask Garmin directly; request PGN 126464 (PGN list) from a real unit; then log the bus while tracking a real MARPA target.
+
+**Mayara on the Jetson:** the ARM64 release is a statically linked binary, so it does not depend on JetPack libraries. It needs a wired address in Garmin's 172.16.0.0/12 range (see the IP plan in README.md), and true heading and position, which sail-o-vision supplies (see below). Sail-o-vision reads targets only; radar control stays with the chartplotters. CPU load alongside the vision pipeline has not been measured.
+
+**Navigation feed to Mayara:** Mayara cannot read NMEA 2000, but it accepts NMEA 0183 over UDP. Sail-o-vision sends it HDT (true heading) and RMC (position, course, speed) on `127.0.0.1:10110`. If PGN 127250 gives magnetic heading, apply the variation from PGN 127258 first. Mayara discards values that stop updating, so send continuously, and stop sending if the N2K source goes stale rather than repeating old values. Not yet written.
+
 ---
 
 ## Range Calculation for Camera-Only Contacts
@@ -105,7 +125,7 @@ range = h_eff / tan(θ)
 Where:
 - `h_eff` = effective camera height above waterline = `h * cos(roll)`
 - `h` = configured camera height above waterline (meters) — measure at normal load waterline
-- `roll` = vessel roll angle from PGN 127257 (AR200 AHRS), 10 Hz, ≤1° accuracy
+- `roll` = vessel roll angle from PGN 127257 (MSC 10). Update rate and accuracy to be confirmed; the MSC 10 manual does not state them. The DST810 can also send attitude, but this is off by default. If enabled, select by N2K source address
 - `θ` = ONVIF PTZ tilt angle below horizontal (degrees), from GetStatus
 
 **ONVIF tilt mapping:** GetStatus returns normalized floats in [-1, 1], not degrees. Map to degrees using GetNode min/max limits read from device capabilities on first connect. Cache on startup; do not re-query per frame.
@@ -134,52 +154,68 @@ camera:
 
 ## Synthetic AIS Contact Injection
 
-Confirmed contacts are injected onto the N2K bus as synthetic AIS entries so they appear on the Raymarine Axiom MFD chart.
+Confirmed contacts are injected onto the N2K bus as synthetic AIS entries so they appear on the Garmin GPSMAP charts.
 
 **PGN path:**
 - Position: PGN 129039 (Class B Position Report)
 - Label: PGN 129809 (Class B CS Static Report Part A) — vessel name field
 - PGN 129810 (Class B CS Static Report Part B) — optional, can be sent with dummy values
 
-**Naming convention:** Use descriptive names in the vessel name field so the Axiom displays a labeled contact rather than an unnamed dot. Examples: `"SOV: DEBRIS"`, `"SOV: WHALE"`, `"SOV: VESSEL"`.
+**Naming convention:** Use descriptive names in the vessel name field so the chartplotter displays a labeled contact rather than an unnamed dot. Examples: `"SOV: DEBRIS"`, `"SOV: WHALE"`, `"SOV: VESSEL"`.
 
-**MMSI range:** TBD — pending bench test. 999xxxxxx (ITU AtoN block) may be filtered by Axiom firmware. Test with an arbitrary number (e.g. 123456789) first to confirm Axiom plots it, then select a semantically appropriate range. Avoid 970/972/974/99x blocks.
+**MMSI range:** TBD — pending bench test. 999xxxxxx (ITU AtoN block) may be filtered by Garmin firmware. Test with an arbitrary number (e.g. 123456789) first, with the VHF 400 disconnected, to confirm the GPSMAP plots it, then select a semantically appropriate range. Avoid 970/972/974/99x blocks.
 
-**AIS700 transponder:** Does not receive AIS vessel PGNs from the N2K bus (confirmed from Raymarine doc 87326 — 129038/129039/129040/129041 are Transmit only on the AIS700). Synthetic contacts injected onto the bus are invisible to the transponder — no ITU re-broadcast risk.
+**VHF 400 transponder:** The AIS transponder is built into the Garmin Signal VHF 400. Its manual lists the AIS PGNs (129038/129039/129040/129041/129794/129809/129810) as Transmit only. Its Receive list contains only network housekeeping, alert configuration (126986) and heading (127250). By documentation, synthetic contacts on the bus are ignored and will not be re-broadcast. Confirm by bench test before use.
 
-**Axiom receives:** PGNs 129038, 129039, 129040, 129041, 129809, 129810 all confirmed Receive on LightHouse 4 (Raymarine doc 81406).
+**Self-echo:** Synthetic contacts are visible to every listener on the bus, including sail-o-vision's own AIS input and Signal K if one is installed. Sail-o-vision must drop its own synthetic MMSIs on receive. Otherwise a camera-only contact would appear to have AIS and be downgraded to Priority 3.
+
+**GPSMAP receives:** PGNs 129038, 129039, 129040, 129794, 129809 and 129810 are listed as Receive in the 12x3/16x3 manual. 129041 (AtoN) is not listed.
 
 ---
 
 ## Alert Path — PGN 126983
 
-The Axiom receives PGN 126983 (Alert) and fires its internal buzzer for `Emergency Alarm` type alerts. Acknowledgement sends PGN 126984 back on the bus.
+The GPSMAP 12x3/16x3 manual lists PGN 126983 (Alert), 126985 (Alert Text), 126987 and 126988 as received, and 126984 (Alert Response) as transmitted. How the plotter displays and sounds an external alert, including `Emergency Alarm` types, needs a bench test.
 
-sail-o-vision encodes and transmits PGN 126983 directly onto the N2K bus via the same bridge interface used for all other N2K I/O (python-can or equivalent). Signal K is not in this path.
+sail-o-vision encodes and transmits PGN 126983 directly onto the N2K bus via the same CAN interface used for all other N2K I/O.
 
-**Proprietary fallback — PGN 65228:** Raymarine's undocumented alarm PGN, reverse-engineered by Yacht Devices ([source](https://www.yachtd.com/news/ais_mob_plb.html)). Byte 4: alarm state (0 = cleared, 1 = active, 2 = dismissed); byte 5: alarm type. Only needed if bench testing shows the Axiom does not respond to external PGN 126983 alerts.
+**Fallback:** if the GPSMAP shows external alerts but does not sound them, a Digital Yacht NavAlarm on the N2K bus provides an audible alarm from the same PGN 126983.
 
 ---
 
 ## N2K Integration
 
-sail-o-vision communicates with the N2K bus directly via a transparent N2K-IP bridge (e.g. Actisense NGT-1 USB, Actisense W2K-1, or Yacht Devices YDWG-02). No NMEA 0183 conversion layer; no Signal K intermediary in the data path.
+sail-o-vision is a node on the N2K bus, connected through the Jetson's own CAN controller (header J17) and an isolated transceiver. No NMEA 0183 conversion layer and no Signal K server in the data path. Wiring, setup and rollout steps are in README.md.
+
+**Why direct CAN:** it removes a separate gateway and its latency. Linux exposes the bus as a network interface (`can0`, SocketCAN), which several programs on the Jetson can share.
+
+**Fallback:** a commercial gateway (e.g. Actisense NGT-1 USB, Actisense W2K-1, or Yacht Devices YDWG-02). Keep all N2K I/O behind one small interface in the code so either can be used.
+
+**Software:** the Python [`nmea2000`](https://pypi.org/project/nmea2000/) library supports SocketCAN (through python-can) and the gateways, but needs Python 3.11+. JetPack 6 has 3.10, so this depends on the JetPack 7 upgrade or a separate Python environment.
+
+**Bus behaviour:** to transmit, sail-o-vision must claim its own N2K address and answer the standard ISO requests. Some gateways would otherwise handle this. Check whether the chosen library does so before writing it by hand.
 
 **Inputs (RX):**
-- PGN 129038 / 129039 — AIS Class A/B position reports (from AIS700)
-- PGN 128520 — Radar Tracked Target Data (from Quantum 2 / Axiom)
-- PGN 127250 — Vessel Heading (from AIS700)
+- PGN 129038 / 129039 — AIS Class A/B position reports (from VHF 400)
+- PGN 128520 — Radar Tracked Target Data (**unconfirmed** on GPSMAP; see Radar Target Source)
+- PGN 127250 — Vessel Heading (from MSC 10)
 - PGN 129025 — Position, Rapid Update (own vessel)
-- PGN 127257 — Attitude, pitch/roll/yaw at 10 Hz, ≤1° (from AR200)
+- PGN 127257 — Attitude, pitch/roll/yaw (from MSC 10)
+- PGN 127252 — Heave (from MSC 10)
 
 **Outputs (TX):**
 - PGN 129039 — Synthetic Class B position report (confirmed contacts)
-- PGN 129809 / 129810 — Vessel name label for Axiom chart display
-- PGN 126983 — Alert (triggers Axiom buzzer)
+- PGN 129809 / 129810 — Vessel name label for chart display
+- PGN 126983 — Alert (chartplotter alarm)
+
+Sail-o-vision must never transmit steering or navigation PGNs. A Reactor 40 autopilot is on the same bus.
 
 All contacts converted to absolute bearings using own-vessel heading for PTZ slew targeting.
 
-**Signal K:** sail-o-vision also publishes detections to Signal K (`safehelm.virtual`) as a secondary output for Signal K users (OpenCPN, dashboards, etc.). This is independent of the N2K bus write path — Signal K is not used to relay any of the TX PGNs above.
+**Signal K (optional add-on):** not part of the core design. It is worth adding only for OpenCPN, a shore dashboard, or whole-boat logging. If it is added:
+- Sail-o-vision can publish detections to it (`safehelm.virtual`) as a secondary output.
+- On the Jetson it can share `can0`. On another machine it needs its own N2K connection.
+- Its N2K output must exclude the AIS PGNs (129038/129039/129040/129041/129809/129810), so that contacts are not duplicated on the bus.
 
 ---
 
@@ -193,9 +229,12 @@ Happytimesoft ONVIF simulator: validates state machine transitions and ONVIF com
 
 ## References
 
-- Raymarine AIS700 NMEA 2000 PGN support: doc 87326
-- Raymarine Axiom LightHouse 4 NMEA 2000 PGN support: doc 81406
-- AR200 AHRS specs: 3-axis accelerometer/compass/gyro, heading/pitch/roll/ROT at 10 Hz, ≤1° pitch/roll/yaw accuracy
+- [Garmin GPSMAP 7x3/9x3/12x3/16x3 NMEA 2000 PGN list](https://www8.garmin.com/manuals/webhelp/GUID-BF2FF273-008A-482A-A96F-362ADA8996BA/EN-US/GUID-0C4B3FAB-3E41-438C-B31E-9B5489790913.html)
+- [Garmin GPSMAP 1223 change history](https://www8.garmin.com/support/ch.jsp?product=010-02367-00)
+- [Garmin Signal VHF 400/220 installation instructions](https://www8.garmin.com/manuals/webhelp/GUID-60E76EAD-A560-449E-A528-6C89D9026DB3/EN-US/Signal_VHF_400_220_Install_EN-US.pdf)
+- [Garmin MSC 10 installation instructions](https://static.garmin.com/pumac/MSC_10_Installation_EN-US.pdf)
+- [Garmin third-party camera integration guide](https://static.garmin.com/pumac/Third-Party_Camera_Integration_Guide_EN.pdf)
+- [Mayara server](https://github.com/MarineYachtRadar/mayara-server)
 - MODS benchmark (Bovcon et al., T-ITS 2021): correct evaluation framework for the two-stage pipeline; use class-agnostic recall within danger zone as primary metric, not mAP50
 - MaCVi workshop annual maritime detection benchmarks: macvi.org
 - KOLOMVERSE dataset: 186,419 4K images, 5 classes

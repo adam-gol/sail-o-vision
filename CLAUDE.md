@@ -19,7 +19,12 @@ For ground truth on any specific claim, read the actual code in this repo and on
   - ONVIF Profile S support for this specific firmware is **unverified** — some early M300C firmware revisions are RTSP-only without the PTZ control channel. Check FLIR docs for the unit's firmware version.
 - **Compute**: Jetson Orin Nano Super Dev Kit, 67 TOPS, 8 GB unified memory, ~$249 (released December 2024).
   - Replaces the original Jetson Orin Nano Dev Kit recommendation ($499, 40 TOPS).
-- **MFD**: Raymarine (existing install).
+- **Electronics**: Garmin (planned; earlier docs assumed Raymarine).
+  - GPSMAP 1623 and 2× GPSMAP 1223, GMR Fantom 18x radar, Reactor 40 autopilot.
+  - Signal VHF 400 with built-in AIS transponder, MSC 10 satellite compass (heading/attitude/heave), DST810, gWind.
+  - PGN 128520 (radar targets) from the GPSMAP is **unconfirmed**. Mayara server is the alternative. Treat radar as an optional input.
+  - The Jetson is planned to join NMEA 2000 directly through its CAN header (J17) and an isolated transceiver; a commercial gateway is the fallback.
+  - Garmin Ethernet uses 172.16.0.0/12. Keep other networks, including Docker, out of that range. See the IP plan in `README.md`.
 - **Total system power**: ~83–98 W continuous (camera + Jetson + ancillaries).
 
 Possible future camera upgrade: FLIR M332 or M364 (thermal capability is the current gap; another buyer of the same boat model is going thermal).
@@ -156,7 +161,9 @@ Standard mAP is **not the right metric for navigation safety**. The chosen frame
 
 ## Marine integration
 
-### SignalK
+### SignalK (optional)
+**Not part of the core design.** Sail-o-vision reads and writes NMEA 2000 directly. Signal K is only worth adding for OpenCPN, a shore dashboard, or whole-boat logging.
+
 Open marine data bus (JSON over WebSocket/HTTP). Runs on a Raspberry Pi or directly on the Jetson. Detections published as custom SignalK paths, e.g.:
 
 ```
@@ -168,7 +175,7 @@ vessels.self.sensors.ai_vision.detections.0
   .timestamp             "2026-04-23T14:23:11Z"
 ```
 
-Downstream: OpenCPN chart overlay, NMEA 2000 bridge to chartplotter, Starlink → shore dashboard. **Output plugin not yet built.**
+Downstream: OpenCPN chart overlay, Starlink → shore dashboard. **Output plugin not yet built.**
 
 ### PTZ control (ONVIF)
 Python ONVIF for M300C PTZ control. Camera not yet arrived; firmware ONVIF support unverified.
@@ -224,7 +231,7 @@ There was discussion of a web interface at `http://jetson.local:5000` with live 
 1. **TensorRT optimization** of eWaSR and YOLO — `trtexec` available on Jetson; eWaSR has `export.py` for ONNX; Ultralytics has built-in TensorRT export. Target: 15–20+ FPS.
 2. **RTSP live feed integration**
 3. **Own-vessel masking** (when boat built — masks out own rigging/deck from frame)
-4. **SignalK output plugin**
+4. **NMEA 2000 interface over CAN** (SignalK output is an optional extra, later)
 5. **PTZ control via ONVIF** when M300C arrives
 6. **Horizon scan loop** for sub-pixel distant targets
 7. **Mixed-dataset training** (KOLOMVERSE + SMD + MVTD) for cross-domain generalization
